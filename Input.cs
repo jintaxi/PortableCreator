@@ -152,6 +152,23 @@ namespace test {
 
     // ==================== Константы для ShowWindow ====================
     public const int SW_SHOWNOACTIVATE = 4;
+
+    // ==================== Нативный запуск процессов (без cmd/powershell) ====================
+    public static void RunNativeProcess(string fileName, string arguments) {
+        var processInfo = new ProcessStartInfo {
+            FileName = fileName,
+            Arguments = arguments,
+            WindowStyle = ProcessWindowStyle.Hidden,
+            CreateNoWindow = true,
+            UseShellExecute = false,
+            RedirectStandardOutput = false,
+            RedirectStandardError = false
+        };
+
+        using (var process = Process.Start(processInfo)) {
+            process?.WaitForExit();
+        }
+    }
   }
 
   // Хранение полей и переменных
@@ -323,8 +340,15 @@ namespace test {
                   int num = 1;
                   services.ForEach(y => {
                     string serviceName = Variables.GetInstance.launcherName.Replace(".exe", " " + num);
-                    ProcessManager.GetInstance.PS("New-Service -Name \"" + serviceName + "\" -StartupType Manual -BinaryPathName \"" + y.Replace("\"", "`\"") + "\"");
-                    ProcessManager.GetInstance.PS("Start-Service -Name \"" + serviceName + "\"");
+                    // Создаем службу нативно через sc.exe (без powershell)
+                    NativeMethods.RunNativeProcess("sc.exe", $"create \"{serviceName}\" binPath= {y.Replace("\"", "\\\"")} start= demand");
+                    // Запускаем службу нативно через ServiceController
+                    try {
+                      using var sc = new System.ServiceProcess.ServiceController(serviceName);
+                      sc.Start();
+                    } catch {
+                      // Служба может запускаться дольше или уже запущена
+                    }
                     Variables.GetInstance.servicesForDelete.Add(serviceName);
                     num++;
                   });
@@ -412,13 +436,31 @@ namespace test {
         RegistryHelper.GetInstance.RemoveCustomRegistryKeys(Variables.GetInstance.appPath);
 
         Variables.GetInstance.servicesForDelete.ForEach(x => {
-          ProcessManager.GetInstance.PS("Stop-Service -Name \"" + x + "\"");
-          ProcessManager.GetInstance.PS("sc.exe Delete \"" + x + "\"");
+          // Останавливаем службу нативно через ServiceController
+          try {
+            using var sc = new System.ServiceProcess.ServiceController(x);
+            if (sc.Status != System.ServiceProcess.ServiceControllerStatus.Stopped) {
+              sc.Stop();
+              sc.WaitForStatus(System.ServiceProcess.ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(10));
+            }
+          } catch {
+            // Служба может быть уже остановлена или не существовать
+          }
+          
+          // Удаляем службу нативно через sc.exe (без powershell)
+          NativeMethods.RunNativeProcess("sc.exe", $"delete \"{x}\"");
         });
 
         Variables.GetInstance.driversPath.AsParallel().ForAll(dir => {
-          string command = "Get-ChildItem \"" + dir + "\" -Recurse -Filter \"*.inf\" | ForEach-Object { PNPUtil.exe /delete-driver $_.FullName /uninstall }";
-          ProcessManager.GetInstance.PS(command);
+          // Удаляем драйверы нативно через PnPUtil (без powershell)
+          try {
+            var infFiles = Directory.GetFiles(dir, "*.inf", SearchOption.AllDirectories);
+            foreach (var infFile in infFiles) {
+              NativeMethods.RunNativeProcess("PNPUtil.exe", $"/delete-driver \"{infFile}\" /uninstall");
+            }
+          } catch {
+            // Драйверы могут быть уже удалены или путь не существует
+          }
         });
 
         if (Variables.GetInstance.clearLogs) {
@@ -685,8 +727,15 @@ namespace test {
           List<string> driverDirs = (Directory.GetDirectories(Variables.GetInstance.appPath + @"Data\Драйвер", "*", SearchOption.TopDirectoryOnly)).ToList();
           driverDirs.AsParallel().ForAll(dir => {
             Variables.GetInstance.driversPath.Add(dir);
-            string command = "Get-ChildItem \"" + dir + "\" -Recurse -Filter \"*.inf\" | ForEach-Object { PNPUtil.exe /add-driver $_.FullName /install }";
-            ProcessManager.GetInstance.PS(command);
+            // Устанавливаем драйверы нативно через PnPUtil (без powershell)
+            try {
+              var infFiles = Directory.GetFiles(dir, "*.inf", SearchOption.AllDirectories);
+              foreach (var infFile in infFiles) {
+                NativeMethods.RunNativeProcess("PNPUtil.exe", $"/add-driver \"{infFile}\" /install");
+              }
+            } catch {
+              // Драйверы могут быть уже установлены или путь не существует
+            }
           });
         }
       }
@@ -1250,13 +1299,19 @@ namespace test {
             try {
                 // Перебираем все .exe файлы в папке и её подпапках
                 foreach (string exeFile in Directory.EnumerateFiles(folderPath, "*.exe", SearchOption.AllDirectories)) {
-                    ProcessManager.GetInstance.RunProccess("cmd.exe", "/c netsh advfirewall firewall delete rule name=all program=\"" + exeFile + "\"");
+                    // Удаляем все существующие правила для этого exe файла (нативный вызов netsh)
+                    NativeMethods.RunNativeProcess("netsh.exe", $"advfirewall firewall delete rule name=all program=\"{exeFile}\"");
+                    
                     if (!isExit) {
-                        ProcessManager.GetInstance.RunProccess("cmd.exe", "/c netsh advfirewall firewall add rule name=\"" + exeFile + " Allow_LAN\" dir=out program=\"" +
-                                                                              exeFile + "\" action=allow remoteip=LocalSubnet");
-                        if (networkBlocked)
-                            ProcessManager.GetInstance.RunProccess("cmd.exe", "/c netsh advfirewall firewall add rule name=\"" + exeFile +
-                                                                                  " Block_Internet\" dir=out program=\"" + exeFile + "\" action=block");
+                        // Разрешаем локальную сеть
+                        NativeMethods.RunNativeProcess("netsh.exe", 
+                            $"advfirewall firewall add rule name=\"{exeFile} Allow_LAN\" dir=out program=\"{exeFile}\" action=allow remoteip=LocalSubnet");
+                        
+                        if (networkBlocked) {
+                            // Блокируем интернет
+                            NativeMethods.RunNativeProcess("netsh.exe", 
+                                $"advfirewall firewall add rule name=\"{exeFile} Block_Internet\" dir=out program=\"{exeFile}\" action=block");
+                        }
                     }
                 }
             } catch (UnauthorizedAccessException) {
@@ -1762,14 +1817,6 @@ namespace test {
             }
           }
       });
-    }
-
-    // Нативный запуск PowerShell через .dll
-    public void PS(string command) {
-      using (var ps = System.Management.Automation.PowerShell.Create()) {
-        ps.AddScript(command);
-        ps.Invoke();
-      }
     }
   }
 
