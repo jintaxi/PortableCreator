@@ -1,0 +1,36 @@
+```
+# Build artifacts
+*.obj
+*.exe
+*.dll
+*.pdb
+*.userprefs
+*.userosscache
+*.suo
+*.user
+*.aps
+*.ncb
+*.ilk
+*.iobj
+*.ipdb
+*.tlog
+*.log
+*.nupkg
+*.snupkg
+packages/
+bin/
+obj/
+Debug/
+Release/
+x64/
+x86/
+# Dependencies
+packages/
+# Editor/IDE files
+.vs/
+*.userprefs
+*.userosscache
+# Temporary files
+*.tmp
+*.temp
+```
