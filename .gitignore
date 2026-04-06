@@ -1,59 +1,25 @@
 ```
-# Build artifacts
-*.obj
+# Compiled and build artifacts
 *.exe
 *.dll
 *.pdb
-*.userprefs
-*.suo
-*.user
-*.aps
-*.ncb
-*.ilk
-*.idb
-*.ipch
-*.tlog
-*.log
-*.lastcodeanalysissucceeded
-*.VC.db
-*.VC.VC.opendb
-
-# Dependencies
-packages/
+*.obj
+*.o
+*.out
+*.nupkg
+*.snupkg
 bin/
 obj/
-
+# Dependencies
+packages/
+# Logs and temp files
+*.log
+*.tmp
+*.swp
+# Editors
+.vs/
+.idea/
 # OS generated files
 .DS_Store
-.DS_Store?
-._*
-.Spotlight-V100
-.Trashes
-ehthumbs.db
 Thumbs.db
-desktop.ini
-
-# Environment specific
-.env
-.env.local
-*.env.*
-
-# IDE
-.vs/
-*.userprefs
-*.[Tt]humbs.db
-*.aps
-*.dep
-*.dsw
-*.dwp
-*.mdp
-*.plg
-*.vcproj
-*.vcproj.*
-*.vspscc
-*.vsscc
-*.cache
-*.Cache
-*.cache.*
-*.Cache.*
 ```
